@@ -330,6 +330,8 @@ const ChatContainer = () => {
           const isMe = msg.senderId === authUser?._id || String(msg.senderId) === String(authUser?._id);
           const isSeen = msg.status === 'seen' || msg.seen === true;
           const isDelivered = msg.status === 'delivered';
+          const isSending = msg.status === 'sending';
+          const isFailed = msg.status === 'failed';
 
           return (
           <div key={msg._id || index} className={`flex items-end gap-2 mb-2 ${isMe ? 'justify-end' : 'justify-start'}`}>
@@ -356,9 +358,13 @@ const ChatContainer = () => {
                 </div>
               )}
               { msg.text && (
-                <p className={`py-[6px] px-3.5 md:text-sm font-normal break-words whitespace-pre-wrap
+                <p className={`py-[6px] px-3.5 md:text-sm font-normal break-words whitespace-pre-wrap transition-colors duration-150
                   ${isMe 
-                    ? 'bg-blue-600 text-white rounded-2xl rounded-br-sm' 
+                    ? isFailed
+                      ? 'bg-red-950/80 border border-red-800/80 text-red-100 rounded-2xl rounded-br-sm'
+                      : isSending
+                        ? 'bg-blue-600/75 text-white/90 rounded-2xl rounded-br-sm'
+                        : 'bg-blue-600 text-white rounded-2xl rounded-br-sm' 
                     : 'bg-[#27272a] text-zinc-100 rounded-2xl rounded-bl-sm'}`}>
                   {msg.text}
                 </p>
@@ -366,8 +372,22 @@ const ChatContainer = () => {
               <div className="flex items-center gap-1 self-end mt-0.5">
                 <span className='text-[10px] text-slate-500 font-medium'>{formatMessageTime(msg.createdAt)}</span>
                 {isMe && (
-                  <span className="inline-flex items-center select-none" title={isSeen ? 'Seen' : isDelivered ? 'Delivered' : 'Sent'}>
-                    {isSeen ? (
+                  <span className="inline-flex items-center select-none" title={isFailed ? 'Failed to send - Click to retry' : isSending ? 'Sending...' : isSeen ? 'Seen' : isDelivered ? 'Delivered' : 'Sent'}>
+                    {isFailed ? (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          sendMessage(msg.retryData || { text: msg.text, image: msg.image }, msg._id);
+                        }}
+                        className="text-red-300 hover:text-white font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer bg-red-900/60 hover:bg-red-800 px-1.5 py-0.5 rounded transition-colors"
+                        title="Failed to send. Click to retry"
+                      >
+                        <span>✕</span>
+                        <span>Retry</span>
+                      </button>
+                    ) : isSending ? (
+                      <span className="text-blue-300 text-[10px] animate-pulse" title="Sending...">🕒</span>
+                    ) : isSeen ? (
                       <span className="text-sky-400 font-bold text-[12px] tracking-[-2px] leading-none" title="Seen">✓✓</span>
                     ) : isDelivered ? (
                       <span className="text-slate-400 font-bold text-[12px] tracking-[-2px] leading-none" title="Delivered">✓✓</span>

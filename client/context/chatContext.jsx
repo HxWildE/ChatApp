@@ -86,16 +86,50 @@ export const ChatProvider = ({ children }) => {
         }
     };
 
-    const sendMessage = async (messageData) => {
+    const sendMessage = async (messageData, retryTempId = null) => {
+        if (!selectedUser?._id) return;
+
+        const tempId = retryTempId || `temp-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
+
+        if (!retryTempId) {
+            // Optimistic UI update: Instantly append message to screen (0ms latency!)
+            const optimisticMsg = {
+                _id: tempId,
+                senderId: authUser?._id,
+                receiverId: selectedUser._id,
+                text: messageData.text || '',
+                image: messageData.image || null,
+                status: 'sending',
+                createdAt: new Date().toISOString(),
+                retryData: messageData
+            };
+            setMessages((prevMessages) => [...prevMessages, optimisticMsg]);
+        } else {
+            // Retrying: reset status back to sending
+            setMessages((prevMessages) =>
+                prevMessages.map((m) => (m._id === retryTempId ? { ...m, status: 'sending' } : m))
+            );
+        }
+
         try {
             const { data } = await axios.post(`/api/messages/send/${selectedUser._id}`, messageData);
-            if (data.success) {
-                setMessages((prevMessages) => [...prevMessages, data.newMessage]);
+            if (data.success && data.newMessage) {
+                // Server confirmed: replace temporary message with real DB message
+                setMessages((prevMessages) =>
+                    prevMessages.map((m) => (m._id === tempId ? data.newMessage : m))
+                );
             } else {
-                toast.error(data.message);
+                setMessages((prevMessages) =>
+                    prevMessages.map((m) => (m._id === tempId ? { ...m, status: 'failed', retryData: messageData } : m))
+                );
+                toast.error(data.message || "Failed to send");
             }
         } catch (error) {
-            toast.error(error.message);
+            // Network failure / 500 error: mark message as failed with tap-to-retry
+            setMessages((prevMessages) =>
+                prevMessages.map((m) => (m._id === tempId ? { ...m, status: 'failed', retryData: messageData } : m))
+            );
+            toast.error("Message not sent. Tap to retry.");
         }
     };
 
