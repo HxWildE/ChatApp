@@ -18,7 +18,8 @@ export const io = new Server(server, {
         "http://127.0.0.1:5003"
       ];
 
-      if (!origin || allowedOrigins.includes(origin)) {
+      const isAllowed = !origin || allowedOrigins.includes(origin) || (typeof origin === "string" && origin.endsWith(".vercel.app"));
+      if (isAllowed) {
         callback(null, true);
       } else {
         callback(new Error("Not allowed by CORS"));
@@ -32,12 +33,12 @@ export const io = new Server(server, {
 export const userSocketMap = {}; // { userId: Set<socketId> }
 const disconnectTimeouts = new Map(); // { userId: timeoutId }
 
-io.use((socket, next) => {
+io.use(async (socket, next) => {
   try {
     const cookieString = socket.handshake.headers.cookie;
 
     if (!cookieString) {
-      return next(new Error("Authentication error"));
+      return next(new Error("Authentication error: No cookies"));
     }
 
     const match = cookieString.match(
@@ -45,7 +46,7 @@ io.use((socket, next) => {
     );
 
     if (!match) {
-      return next(new Error("Authentication error"));
+      return next(new Error("Authentication error: Missing token"));
     }
 
     const token = match[2];
@@ -54,6 +55,20 @@ io.use((socket, next) => {
       token,
       process.env.JWT_SECRET
     );
+
+    if (!decoded || !decoded.userId) {
+      return next(new Error("Authentication error: Invalid payload"));
+    }
+
+    // Check database session validity if sessionId is present
+    if (decoded.sessionId) {
+      const Session = (await import("../models/Session.js")).default;
+      const session = await Session.findById(decoded.sessionId);
+      if (!session || !session.isValid || (session.expiresAt && session.expiresAt < new Date())) {
+        return next(new Error("Authentication error: Session revoked or expired"));
+      }
+      socket.sessionId = decoded.sessionId.toString();
+    }
 
     socket.userId = decoded.userId?.toString();
 

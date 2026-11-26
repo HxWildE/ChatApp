@@ -19,7 +19,8 @@ app.use(cors({
       'http://127.0.0.1:5003'
     ];
 
-    if (!origin || allowedOrigins.includes(origin)) {
+    const isAllowed = !origin || allowedOrigins.includes(origin) || (typeof origin === 'string' && origin.endsWith('.vercel.app'));
+    if (isAllowed) {
       callback(null, true);
     } else {
       callback(new Error('Not allowed by CORS'));
@@ -37,8 +38,20 @@ const limiter = rateLimit({
 });
 app.use('/api', limiter); // apply only to API routes
 
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+// Dedicated strict rate limiter for image/avatar uploads to protect Render memory & Cloudinary credits
+const uploadLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: 10,             // Max 10 image uploads per minute per IP
+  message: { success: false, message: "Upload limit exceeded (max 10 uploads/min). Please try again shortly." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/messages/send', uploadLimiter);
+app.use('/api/auth/update-profile', uploadLimiter);
+
+// Right-sized JSON body limit (6MB) to protect Render 512MB RAM from OOM crashes while accommodating ~3.5MB compressed images
+app.use(express.json({ limit: '6mb' }));
+app.use(express.urlencoded({ extended: true, limit: '6mb' }));
 app.use(cookieParser());
 
 app.use('/api/status', (req, res) => res.send('Server is live !'));

@@ -122,13 +122,27 @@ const ChatContainer = () => {
    const file = e.target.files[0];
    if (!file) return;
 
+   // Safety guardrail: Verify MIME type
+   if (!file.type.startsWith("image/")) {
+     toast.error("Selected file must be an image (JPEG, PNG, WebP, HEIC).");
+     e.target.value = "";
+     return;
+   }
+
+   // Safety guardrail: Warn if uncompressed raw file exceeds 20MB
+   if (file.size > 20 * 1024 * 1024) {
+     toast.error("Image is too large (>20MB). Please select a smaller photo.");
+     e.target.value = "";
+     return;
+   }
+
    const toastId = toast.loading("Compressing & sending image...");
    try {
      const compressedDataUrl = await compressImage(file);
      await sendMessage({ image: compressedDataUrl });
      toast.success("Image sent!", { id: toastId });
    } catch (err) {
-     toast.error("Failed to send image: " + err.message, { id: toastId });
+     toast.error("Failed to send image: " + (err.response?.data?.message || err.message), { id: toastId });
    } finally {
      e.target.value = "";
    }
